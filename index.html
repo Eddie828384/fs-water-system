@@ -1,0 +1,1337 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港商廈消防水系統（FS Water System）全景與控制邏輯</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #1e293b;
+      --secondary-foreground: #e2e8f0;
+    }
+    html.light {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #1e293b;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang HK", "Microsoft JhengHei", sans-serif;
+    }
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -36;
+      }
+    }
+    @keyframes flowDashReverse {
+      to {
+        stroke-dashoffset: 36;
+      }
+    }
+    @keyframes spinRotor {
+      from {
+        transform: rotate(0deg);
+      }
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @keyframes pulseBeacon {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.35;
+        transform: scale(1.18);
+      }
+    }
+    @keyframes flickerFlame {
+      0%, 100% {
+        transform: scaleY(1) translateY(0);
+        opacity: 0.95;
+      }
+      50% {
+        transform: scaleY(1.12) translateY(-2px);
+        opacity: 0.8;
+      }
+    }
+    @keyframes sprayDrop {
+      0% {
+        transform: translateY(0);
+        opacity: 0.95;
+      }
+      100% {
+        transform: translateY(18px);
+        opacity: 0;
+      }
+    }
+
+    .pipe-base {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0.7;
+    }
+    .pipe-thin-base {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0.7;
+    }
+    .pipe-flow {
+      fill: none;
+      stroke-width: 4.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 10 8;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    .pipe-flow.thin {
+      stroke-width: 2.8;
+      stroke-dasharray: 7 6;
+    }
+    .pipe-flow.active {
+      opacity: 1;
+      animation: flowDash 0.85s linear infinite;
+    }
+    .pipe-flow.active.slow {
+      animation: flowDash 1.6s linear infinite;
+    }
+    .pipe-flow.active.reverse {
+      animation: flowDashReverse 0.85s linear infinite;
+    }
+
+    .signal-line {
+      fill: none;
+      stroke: #f59e0b;
+      stroke-width: 2.4;
+      stroke-dasharray: 5 5;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    .signal-line.active {
+      opacity: 1;
+      animation: flowDash 0.7s linear infinite;
+    }
+
+    .rotor {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .rotor.spinning {
+      animation: spinRotor 0.7s linear infinite;
+    }
+    .rotor.spinning-slow {
+      animation: spinRotor 1.2s linear infinite;
+    }
+
+    .beacon {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .beacon.blinking {
+      animation: pulseBeacon 0.9s ease-in-out infinite;
+    }
+
+    .flame-anim {
+      transform-box: fill-box;
+      transform-origin: bottom center;
+      animation: flickerFlame 0.55s ease-in-out infinite;
+    }
+    .spray-anim {
+      animation: sprayDrop 0.65s linear infinite;
+    }
+
+    .clickable {
+      cursor: pointer;
+      transition: filter 0.18s ease, opacity 0.18s ease;
+    }
+    .clickable:hover {
+      filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.75));
+    }
+    .clickable.selected-part > rect.part-outline,
+    .clickable.selected-part > circle.part-outline {
+      stroke: var(--primary);
+      stroke-width: 2.6;
+    }
+
+    .water-fill {
+      transition: y 0.65s ease, height 0.65s ease, fill 0.35s ease;
+    }
+
+    /* Hide scrollbar for clean horizontal tab strip while keeping scrollability */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5">
+  <div class="max-w-[1440px] mx-auto space-y-4 min-w-0">
+
+    <!-- Top Header & Video Playback Controls -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#2563eb]/15 text-[#38bdf8] border border-[#2563eb]/30">
+              香港商廈 FS 全景邏輯
+            </span>
+            <span id="headerBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border border-[var(--border)] text-[var(--muted-foreground)]">
+              教學互動動畫
+            </span>
+          </div>
+          <h1 class="text-lg sm:text-xl font-bold mt-1.5 tracking-tight">
+            大廈消防水系統（FS Water System）運作邏輯全景圖
+          </h1>
+          <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">
+            以中環商廈（B/F 地庫 → G/F 泵房 → M/F 雙水缸 → Podium 低區／Tower 高區）為藍本，拆解雙系統隔離、補壓、回水冷卻、外援加壓與維修應急轉運。
+          </p>
+        </div>
+
+        <!-- Video-style Auto-play Controls -->
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            id="btnPrev"
+            type="button"
+            class="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+            title="上一幕"
+          >
+            ⏮ 上一幕
+          </button>
+          <button
+            id="btnPlayToggle"
+            type="button"
+            class="px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+          >
+            <span id="playIcon">▶</span>
+            <span id="playText">自動播放教學（影片模式）</span>
+          </button>
+          <button
+            id="btnNext"
+            type="button"
+            class="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+            title="下一幕"
+          >
+            下一幕 ⏭
+          </button>
+          <button
+            id="btnThemeToggle"
+            type="button"
+            class="px-3 py-2 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+            title="切換深色／淺色模式"
+          >
+            ☀️ 淺色
+          </button>
+        </div>
+      </div>
+
+      <!-- Scene Progress Bar -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span id="progressLabel">第 1 / 6 幕：平時待機 & 補壓</span>
+          <span id="timerLabel" class="font-mono tabular-nums">手動模式（點擊「自動播放」即連續放映）</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-[var(--secondary)] overflow-hidden">
+          <div id="progressBar" class="h-full bg-[var(--primary)] transition-all duration-150" style="width: 16.67%;"></div>
+        </div>
+      </div>
+
+      <!-- Scenario Tabs -->
+      <nav aria-label="場景切換" class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 pb-0.5 whitespace-nowrap">
+        <button data-scene="0" class="scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0">
+          ① 平時待機 & 補壓
+        </button>
+        <button data-scene="1" class="scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0">
+          ② 低區火警：花灑滅火
+        </button>
+        <button data-scene="2" class="scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0">
+          ③ 高區火警：高壓泵啟動
+        </button>
+        <button data-scene="3" class="scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0">
+          ④ 試泵回水 & 散熱機制
+        </button>
+        <button data-scene="4" class="scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0">
+          ⑤ 消防員到場：FH/HR + 街井加壓
+        </button>
+        <button data-scene="5" class="scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0">
+          ⑥ 水缸更換 & 應急轉運
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Content Grid: Left SVG Schematic + Right Logic & Telemetry -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+
+      <!-- Left: Full-Building Animated Schematic -->
+      <section class="xl:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 min-w-0">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--border)]">
+          <div class="flex items-center gap-2 text-xs font-semibold">
+            <span>大廈立體水路剖面圖</span>
+            <span class="text-[var(--muted-foreground)] font-normal">（點擊任何藍色／紅色設備可查看詳細原理）</span>
+          </div>
+          <!-- Legend -->
+          <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-1.5 rounded-full bg-[#38bdf8] inline-block"></span>花灑／街水
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-1.5 rounded-full bg-[#14b8a6] inline-block"></span>回水／冷卻
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-1.5 rounded-full bg-[#ef4444] inline-block"></span>FH/HR／消防車
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-1.5 rounded-full bg-[#f59e0b] inline-block"></span>電氣訊號／應急轉運
+            </span>
+          </div>
+        </div>
+
+        <!-- Scene 6 Special Interactive Toggle Banner -->
+        <div id="contingencyBanner" class="hidden mb-3 p-3 rounded-lg border border-[#f59e0b]/50 bg-[#f59e0b]/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div class="text-xs space-y-0.5">
+            <div class="font-semibold text-[#f59e0b]">⚠ 維修期間無水警戒：舊花灑水缸已排空（F.S. 消防水缸保持滿水）</div>
+            <div class="text-[var(--muted-foreground)]">如遇突發緊急狀況需即時恢復舊花灑水缸供水，須獲工程師及 BMO 批准方可啟動應急轉運泵。</div>
+          </div>
+          <button
+            id="btnContingency"
+            type="button"
+            class="px-3 py-2 rounded-lg text-xs font-semibold border border-[#f59e0b] bg-[#f59e0b]/20 hover:bg-[#f59e0b]/30 transition cursor-pointer shrink-0"
+          >
+            啟動應急轉運（須 Engineer/BMO 批准）
+          </button>
+        </div>
+
+        <!-- Responsive Horizontal Scroll Wrapper for SVG -->
+        <div class="w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--background)]">
+          <svg
+            id="fsSvg"
+            viewBox="0 0 840 680"
+            class="w-full min-w-[760px] h-auto block select-none"
+            role="img"
+            aria-label="香港商廈消防水系統全景剖面動畫圖"
+          >
+            <defs>
+              <marker id="arrowBlue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#38bdf8" />
+              </marker>
+              <marker id="arrowRed" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#ef4444" />
+              </marker>
+              <marker id="arrowAmber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#f59e0b" />
+              </marker>
+            </defs>
+
+            <!-- ==================== FLOOR BANDS ==================== -->
+            <!-- Band 1: High Zone (Tower) y: 12 - 142 -->
+            <rect x="14" y="12" width="812" height="128" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.2" opacity="0.65" />
+            <text x="26" y="34" font-size="13" font-weight="700" fill="var(--foreground)">高區 Tower（高層寫字樓）</text>
+            <text x="26" y="52" font-size="12" fill="var(--muted-foreground)">高水壓分區｜花灑＋消防栓／喉轆</text>
+
+            <!-- Band 2: Low Zone (Podium) y: 150 - 275 -->
+            <rect x="14" y="150" width="812" height="124" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.2" opacity="0.65" />
+            <text x="26" y="172" font-size="13" font-weight="700" fill="var(--foreground)">低區 Podium（低層平台／商場）</text>
+            <text x="26" y="190" font-size="12" fill="var(--muted-foreground)">低水壓分區｜花灑＋消防栓／喉轆</text>
+
+            <!-- Band 3: M/F Tank Room y: 284 - 404 -->
+            <rect x="14" y="284" width="812" height="118" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.2" opacity="0.65" />
+            <text x="26" y="306" font-size="13" font-weight="700" fill="var(--foreground)">M/F 閣樓（雙水缸房）</text>
+            <text x="26" y="324" font-size="12" fill="var(--muted-foreground)">獨立雙缸設計：花灑水缸 vs F.S. 消防水缸</text>
+
+            <!-- Band 4: G/F Pump Room + Street y: 412 - 568 -->
+            <rect x="14" y="412" width="812" height="154" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.2" opacity="0.65" />
+            <text x="26" y="434" font-size="13" font-weight="700" fill="var(--foreground)">G/F 地下（消防泵房 ＋ 大廈外牆 ＋ 街道）</text>
+            <text x="26" y="452" font-size="12" fill="var(--muted-foreground)">高／低區花灑泵組、F.S. 泵、報警閥、AFA 總盤</text>
+
+            <!-- Band 5: B/F Basement y: 576 - 668 -->
+            <rect x="14" y="576" width="812" height="92" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.2" opacity="0.65" />
+            <text x="26" y="598" font-size="13" font-weight="700" fill="var(--foreground)">B/F 地庫（食水閥房 &amp; 清潔房水錶）</text>
+            <text x="26" y="616" font-size="12" fill="var(--muted-foreground)">WSD 街水總入水、3 個供水閘掣、排水點</text>
+
+            <!-- ==================== STATIC BASE PIPES ==================== -->
+            <!-- [1] Incoming WSD -> B/F 3 Gate Valves -> Check Meter -> Sprinkler Tank (Left side riser) -->
+            <path class="pipe-base" d="M 110 644 L 315 644 L 315 628 L 285 628 L 285 335 L 330 335" />
+            <!-- WSD -> F.S. Tank branch -->
+            <path class="pipe-base" d="M 285 385 L 265 385 L 265 312 L 560 312 L 560 332" />
+
+            <!-- [3] Low-Zone Suction 1 (Sprinkler Tank -> Low Pump) & Discharge Riser to Podium -->
+            <path class="pipe-base" d="M 380 392 L 380 492 L 330 492" />
+            <path class="pipe-base" d="M 265 492 L 220 492 L 220 220 L 420 220" />
+
+            <!-- [4] High-Zone Suction 2 (Sprinkler Tank -> High Pump) & Discharge Riser to Tower -->
+            <path class="pipe-base" d="M 430 392 L 430 492 L 455 492" />
+            <path class="pipe-base" d="M 520 492 L 545 492 L 545 84 L 460 84" />
+
+            <!-- [5] Ø150 Return Pipe (Pump test header back up to Sprinkler Tank) -->
+            <path class="pipe-base" d="M 330 462 L 410 462 L 410 392" />
+
+            <!-- [6] Ø25 Cooling Pipe (Thin loop from pumps back up to Sprinkler Tank) -->
+            <path class="pipe-thin-base" d="M 295 472 L 352 472 L 352 392" />
+            <path class="pipe-thin-base" d="M 490 472 L 490 436 L 352 436" />
+
+            <!-- Jockey Pump loop (connected across Low & High headers) -->
+            <path class="pipe-thin-base" d="M 220 532 L 360 532 L 360 546 L 545 546 L 545 492" />
+
+            <!-- F.S. Tank -> F.S. Pump -> FH/HR Riser (Right side) -->
+            <path class="pipe-base" d="M 615 392 L 615 492 L 650 492" />
+            <path class="pipe-base" d="M 712 492 L 732 492 L 732 82 L 645 82" />
+            <path class="pipe-base" d="M 732 220 L 645 220" />
+
+            <!-- [2] Ø150 Fire Engine Inlet -> Sprinkler System Riser -->
+            <path class="pipe-base" d="M 745 552 L 668 552 L 668 558 L 220 558 L 220 492" />
+
+            <!-- Contingency Transfer (F.S. Tank -> Sprinkler Tank) -->
+            <path id="baseContingencyPipe" class="pipe-thin-base" stroke-dasharray="6 5" d="M 555 362 L 478 362" />
+
+            <!-- ==================== ANIMATED ACTIVE FLOW PIPES ==================== -->
+            <!-- Flow: WSD Town Main -> Sprinkler Tank [1] -->
+            <path id="flowIncomingSprinkler" class="pipe-flow" stroke="#38bdf8" d="M 110 644 L 315 644 L 315 628 L 285 628 L 285 335 L 330 335" />
+            <!-- Flow: WSD -> F.S. Tank -->
+            <path id="flowIncomingFS" class="pipe-flow" stroke="#38bdf8" d="M 285 385 L 265 385 L 265 312 L 560 312 L 560 332" />
+
+            <!-- Flow: Low-Zone Suction 1 [3] + Podium Riser -->
+            <path id="flowLowSuction" class="pipe-flow" stroke="#38bdf8" d="M 380 392 L 380 492 L 330 492" />
+            <path id="flowLowRiser" class="pipe-flow" stroke="#38bdf8" d="M 265 492 L 220 492 L 220 220 L 420 220" />
+
+            <!-- Flow: High-Zone Suction 2 [4] + Tower Riser -->
+            <path id="flowHighSuction" class="pipe-flow" stroke="#38bdf8" d="M 430 392 L 430 492 L 455 492" />
+            <path id="flowHighRiser" class="pipe-flow" stroke="#38bdf8" d="M 520 492 L 545 492 L 545 84 L 460 84" />
+
+            <!-- Flow: Jockey Pump micro top-up -->
+            <path id="flowJockey" class="pipe-flow thin slow" stroke="#38bdf8" d="M 360 546 L 220 532 L 220 220" />
+            <path id="flowJockeyHigh" class="pipe-flow thin slow" stroke="#38bdf8" d="M 390 546 L 545 546 L 545 84" />
+
+            <!-- Flow: [5] Ø150 Return Pipe (Pump test loop back to tank) -->
+            <path id="flowReturn" class="pipe-flow" stroke="#14b8a6" d="M 285 492 L 285 462 L 410 462 L 410 392" />
+
+            <!-- Flow: [6] Ø25 Cooling Pipe (Continuous hot water back to tank) -->
+            <path id="flowCoolingLow" class="pipe-flow thin" stroke="#2dd4bf" d="M 295 492 L 295 472 L 352 472 L 352 392" />
+            <path id="flowCoolingHigh" class="pipe-flow thin" stroke="#2dd4bf" d="M 490 492 L 490 436 L 352 436 L 352 392" />
+
+            <!-- Flow: F.S. FH/HR System -->
+            <path id="flowFsPump" class="pipe-flow" stroke="#ef4444" d="M 615 392 L 615 492 L 732 492 L 732 82 L 645 82" />
+            <path id="flowFsPodium" class="pipe-flow" stroke="#ef4444" d="M 732 220 L 645 220" />
+
+            <!-- Flow: [2] Street Hydrant -> Fire Engine -> Ø150 Breeching Inlet -> System -->
+            <path id="flowFireEngine" class="pipe-flow" stroke="#ef4444" d="M 795 552 L 668 552 L 668 558 L 220 558 L 220 220 L 420 220" />
+            <path id="flowFireEngineHigh" class="pipe-flow" stroke="#ef4444" d="M 545 492 L 545 84 L 460 84" />
+
+            <!-- Flow: Contingency Transfer (F.S. Tank -> Sprinkler Tank) -->
+            <path id="flowContingency" class="pipe-flow" stroke="#f59e0b" d="M 555 362 L 478 362" />
+
+            <!-- Electrical Signals: Flow Switch / Alarm Valve -> AFA Panel -> Fire Damper -->
+            <path id="sigLowFlow" class="signal-line" d="M 325 220 L 325 262 L 150 262 L 150 472" />
+            <path id="sigHighFlow" class="signal-line" d="M 495 84 L 495 128 L 150 128 L 150 472" />
+            <path id="sigDamper" class="signal-line" d="M 150 472 L 150 262 L 510 262 L 510 198" />
+
+            <!-- ==================== CLICKABLE EQUIPMENT & NODES ==================== -->
+
+            <!-- 1. WSD Town Main (B/F Left) -->
+            <g class="clickable" data-part="wsd-main">
+              <rect class="part-outline" x="26" y="622" width="114" height="38" rx="6" fill="var(--card)" stroke="#38bdf8" stroke-width="1.6" />
+              <text x="83" y="638" text-anchor="middle" font-size="12" font-weight="700" fill="#38bdf8">WSD 街水總管</text>
+              <text x="83" y="653" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">[1] Ø100 供水</text>
+            </g>
+
+            <!-- 2. B/F 3 Gate Valves & Check Meter -->
+            <g class="clickable" data-part="bf-valves">
+              <rect class="part-outline" x="172" y="618" width="174" height="42" rx="6" fill="var(--card)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="259" y="635" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">3 個供水閘掣 ＋ 水錶</text>
+              <text id="bfValveStateText" x="259" y="652" text-anchor="middle" font-size="12" font-weight="600" fill="#22c55e">狀態：全開（正常補水）</text>
+            </g>
+
+            <!-- B/F Drain Point Label -->
+            <g>
+              <rect x="372" y="622" width="170" height="36" rx="6" fill="var(--secondary)" stroke="var(--border)" stroke-width="1" />
+              <text x="457" y="644" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">清潔房排水點 → 垃圾房渠</text>
+            </g>
+
+            <!-- 3. M/F Sprinkler Tank (Left Tank) -->
+            <g class="clickable" data-part="sprinkler-tank">
+              <rect class="part-outline" x="330" y="326" width="148" height="68" rx="6" fill="var(--background)" stroke="#38bdf8" stroke-width="1.8" />
+              <!-- Water Level -->
+              <rect id="sprinklerWaterRect" class="water-fill" x="332" y="338" width="144" height="54" rx="4" fill="#0284c7" opacity="0.45" />
+              <text x="404" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">花灑水缸</text>
+              <text x="404" y="369" text-anchor="middle" font-size="12" fill="var(--foreground)">Sprinkler Tank</text>
+              <text id="sprinklerTankPctSvg" x="404" y="386" text-anchor="middle" font-size="12" font-weight="700" fill="#38bdf8">100% 滿水</text>
+              <!-- Pipe Number Callouts -->
+              <circle cx="326" cy="336" r="10" fill="#0284c7" />
+              <text x="326" y="340" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+              <circle cx="352" cy="398" r="10" fill="#0d9488" />
+              <text x="352" y="402" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6</text>
+              <circle cx="380" cy="398" r="10" fill="#0284c7" />
+              <text x="380" y="402" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+              <circle cx="410" cy="398" r="10" fill="#0d9488" />
+              <text x="410" y="402" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+              <circle cx="430" cy="398" r="10" fill="#0284c7" />
+              <text x="430" y="402" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+            </g>
+
+            <!-- [7] W.C.P.D. Drain Pipe Label -->
+            <g>
+              <rect x="330" y="290" width="148" height="26" rx="5" fill="var(--secondary)" stroke="var(--border)" />
+              <text x="404" y="307" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">[7] Ø80 W.C.P.D. 排水回缸</text>
+            </g>
+
+            <!-- Contingency Transfer Portable Pump (between tanks, highlighted in Scene 6) -->
+            <g id="contingencyPumpNode" opacity="0.45">
+              <circle cx="516" cy="362" r="14" fill="var(--card)" stroke="#f59e0b" stroke-width="2" />
+              <text x="516" y="366" text-anchor="middle" font-size="12" font-weight="700" fill="#f59e0b">轉運</text>
+              <text x="516" y="343" text-anchor="middle" font-size="12" font-weight="600" fill="#f59e0b">應急泵</text>
+            </g>
+
+            <!-- 4. M/F F.S. Tank (Right Tank) -->
+            <g class="clickable" data-part="fs-tank">
+              <rect class="part-outline" x="555" y="326" width="142" height="68" rx="6" fill="var(--background)" stroke="#ef4444" stroke-width="1.8" />
+              <rect id="fsWaterRect" class="water-fill" x="557" y="338" width="138" height="54" rx="4" fill="#dc2626" opacity="0.38" />
+              <text x="626" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">F.S. 消防水缸</text>
+              <text x="626" y="369" text-anchor="middle" font-size="12" fill="var(--foreground)">消防栓／喉轆專用</text>
+              <text id="fsTankPctSvg" x="626" y="386" text-anchor="middle" font-size="12" font-weight="700" fill="#ef4444">100% 獨立滿水</text>
+            </g>
+
+            <!-- 5. G/F AFA Panel & Alarm Valve -->
+            <g class="clickable" data-part="afa-panel">
+              <rect class="part-outline" x="34" y="468" width="128" height="54" rx="6" fill="var(--card)" stroke="#f59e0b" stroke-width="1.6" />
+              <circle id="afaBeacon" class="beacon" cx="52" cy="488" r="7" fill="#22c55e" />
+              <text x="104" y="490" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">AFA 消防總盤</text>
+              <text id="afaStatusSvg" x="98" y="510" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">待機監察中</text>
+            </g>
+
+            <g class="clickable" data-part="alarm-valve">
+              <rect class="part-outline" x="180" y="468" width="76" height="44" rx="6" fill="var(--card)" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="218" y="487" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">報警閥</text>
+              <text x="218" y="503" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Alarm Valve</text>
+            </g>
+
+            <!-- 6. Low-Zone Pump Set -->
+            <g class="clickable" data-part="low-pump">
+              <rect class="part-outline" x="266" y="468" width="84" height="50" rx="6" fill="var(--card)" stroke="#38bdf8" stroke-width="1.6" />
+              <circle id="rotorLow" class="rotor" cx="288" cy="493" r="11" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="6 4" />
+              <text x="323" y="488" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">低區泵</text>
+              <text x="323" y="505" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Podium</text>
+            </g>
+
+            <!-- 7. Jockey Pump -->
+            <g class="clickable" data-part="jockey-pump">
+              <rect class="part-outline" x="358" y="524" width="94" height="36" rx="6" fill="var(--card)" stroke="#38bdf8" stroke-width="1.5" />
+              <circle id="rotorJockey" class="rotor" cx="375" cy="542" r="8" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3" />
+              <text x="416" y="546" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">Jockey 補壓泵</text>
+            </g>
+
+            <!-- 8. Cooling & Return Loop Badge -->
+            <g class="clickable" data-part="cooling-return">
+              <rect class="part-outline" x="356" y="418" width="128" height="34" rx="6" fill="var(--card)" stroke="#14b8a6" stroke-width="1.5" />
+              <text x="420" y="439" text-anchor="middle" font-size="12" font-weight="700" fill="#14b8a6">[5]回水 / [6]冷卻迴路</text>
+            </g>
+
+            <!-- 9. High-Zone Pump Set -->
+            <g class="clickable" data-part="high-pump">
+              <rect class="part-outline" x="454" y="468" width="84" height="50" rx="6" fill="var(--card)" stroke="#38bdf8" stroke-width="1.6" />
+              <circle id="rotorHigh" class="rotor" cx="476" cy="493" r="11" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="6 4" />
+              <text x="511" y="488" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">高區泵</text>
+              <text x="511" y="505" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Tower</text>
+            </g>
+
+            <!-- 10. F.S. Fixed Fire Pump -->
+            <g class="clickable" data-part="fh-hr">
+              <rect class="part-outline" x="634" y="468" width="88" height="50" rx="6" fill="var(--card)" stroke="#ef4444" stroke-width="1.6" />
+              <circle id="rotorFs" class="rotor" cx="655" cy="493" r="11" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-dasharray="6 4" />
+              <text x="692" y="488" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">F.S. 泵</text>
+              <text x="692" y="505" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">FH / HR</text>
+            </g>
+
+            <!-- 11. Ø150 Inlet + Fire Engine + Street Hydrant -->
+            <g class="clickable" data-part="fire-engine">
+              <rect class="part-outline" x="616" y="528" width="96" height="32" rx="6" fill="var(--card)" stroke="#ef4444" stroke-width="1.5" />
+              <text x="664" y="548" text-anchor="middle" font-size="12" font-weight="700" fill="#ef4444">[2] Ø150 入水口</text>
+
+              <!-- Fire Engine Box -->
+              <rect x="720" y="524" width="96" height="36" rx="6" fill="#dc2626" opacity="0.9" />
+              <text x="768" y="540" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">消防車大泵</text>
+              <text x="768" y="555" text-anchor="middle" font-size="12" fill="#fee2e2">街井加壓灌水</text>
+            </g>
+
+            <!-- 12. Flow Switch + Sprinkler Heads + Fire Damper (Podium & Tower) -->
+            <!-- Podium Flow Switch & Sprinkler -->
+            <g class="clickable" data-part="flow-switch">
+              <rect class="part-outline" x="280" y="200" width="90" height="38" rx="6" fill="var(--card)" stroke="#f59e0b" stroke-width="1.5" />
+              <text x="325" y="217" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">流水掣</text>
+              <text x="325" y="232" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Flow Switch</text>
+            </g>
+
+            <!-- Podium Sprinkler Head -->
+            <g>
+              <line x1="418" y1="220" x2="418" y2="236" stroke="#38bdf8" stroke-width="3" />
+              <circle cx="418" cy="239" r="5" fill="#ef4444" />
+              <text x="418" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">低區花灑頭</text>
+            </g>
+
+            <!-- Podium Fire Damper (interlocked with AFA) -->
+            <g class="clickable" data-part="afa-panel">
+              <rect x="468" y="164" width="102" height="36" rx="6" fill="var(--card)" stroke="#f59e0b" stroke-width="1.4" />
+              <text x="519" y="180" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">Fire Damper</text>
+              <text id="damperStateSvg" x="519" y="195" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">風閘：開啟通風</text>
+            </g>
+
+            <!-- Tower Flow Switch & Sprinkler -->
+            <g class="clickable" data-part="flow-switch">
+              <rect class="part-outline" x="450" y="64" width="90" height="38" rx="6" fill="var(--card)" stroke="#f59e0b" stroke-width="1.5" />
+              <text x="495" y="81" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">高區流水掣</text>
+              <text x="495" y="96" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Flow Switch</text>
+            </g>
+
+            <!-- Tower Sprinkler Head -->
+            <g>
+              <line x1="418" y1="84" x2="418" y2="100" stroke="#38bdf8" stroke-width="3" />
+              <circle cx="418" cy="103" r="5" fill="#ef4444" />
+              <text x="366" y="82" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">高區花灑頭</text>
+            </g>
+
+            <!-- 13. FH / HR Outlets (Tower & Podium) -->
+            <g class="clickable" data-part="fh-hr">
+              <rect class="part-outline" x="606" y="62" width="114" height="40" rx="6" fill="var(--card)" stroke="#ef4444" stroke-width="1.5" />
+              <text x="663" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="#ef4444">消防栓 / 喉轆</text>
+              <text x="663" y="95" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">樓梯 FH + 走廊 HR</text>
+
+              <rect class="part-outline" x="606" y="200" width="114" height="40" rx="6" fill="var(--card)" stroke="#ef4444" stroke-width="1.5" />
+              <text x="663" y="217" text-anchor="middle" font-size="12" font-weight="700" fill="#ef4444">低區 FH / HR</text>
+              <text x="663" y="233" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">人工開喉救火</text>
+            </g>
+
+            <!-- ==================== DYNAMIC EFFECTS (FIRE & SPRAY) ==================== -->
+            <!-- Low Zone Fire + Spray -->
+            <g id="fxLowFire" opacity="0">
+              <path class="flame-anim" d="M 418 268 C 406 254, 412 238, 418 232 C 425 239, 430 254, 418 268 Z" fill="#f97316" />
+              <path class="flame-anim" d="M 418 268 C 412 259, 415 248, 418 244 C 422 248, 424 259, 418 268 Z" fill="#fde047" />
+              <line class="spray-anim" x1="410" y1="242" x2="404" y2="254" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+              <line class="spray-anim" x1="418" y1="242" x2="418" y2="256" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+              <line class="spray-anim" x1="426" y1="242" x2="432" y2="254" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+            </g>
+
+            <!-- High Zone Fire + Spray -->
+            <g id="fxHighFire" opacity="0">
+              <path class="flame-anim" d="M 418 132 C 406 118, 412 102, 418 96 C 425 103, 430 118, 418 132 Z" fill="#f97316" />
+              <path class="flame-anim" d="M 418 132 C 412 123, 415 112, 418 108 C 422 112, 424 123, 418 132 Z" fill="#fde047" />
+              <line class="spray-anim" x1="410" y1="106" x2="404" y2="118" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+              <line class="spray-anim" x1="418" y1="106" x2="418" y2="120" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+              <line class="spray-anim" x1="426" y1="106" x2="432" y2="118" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+            </g>
+
+            <!-- Fire Engine Spray into FH/HR Scene -->
+            <g id="fxFsActive" opacity="0">
+              <text x="765" y="132" text-anchor="middle" font-size="12" font-weight="700" fill="#ef4444">消防員開喉射水</text>
+              <line class="spray-anim" x1="650" y1="106" x2="635" y2="118" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+              <line class="spray-anim" x1="660" y1="106" x2="652" y2="120" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- Right: Live Narration, Telemetry & Component Inspector -->
+      <aside class="xl:col-span-4 space-y-4 min-w-0">
+
+        <!-- Card 1: Scene Narration & 4-Step Logic Chain -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 id="sceneTitle" class="text-base font-bold">① 平時待機 &amp; 補壓</h2>
+            <span id="sceneTag" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-[#22c55e]/15 text-[#22c55e]">
+              正常待機
+            </span>
+          </div>
+          <p id="sceneDesc" class="text-xs sm:text-sm leading-relaxed text-[var(--muted-foreground)]"></p>
+
+          <!-- 4-step Cause & Effect Chain -->
+          <div class="space-y-2 pt-1">
+            <div class="text-xs font-semibold text-[var(--foreground)]">系統連鎖邏輯（觸發 → 動作 → 結果）</div>
+            <ol id="logicSteps" class="space-y-1.5 text-xs"></ol>
+          </div>
+        </section>
+
+        <!-- Card 2: Live Telemetry Readouts -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
+          <h3 class="text-sm font-bold">即時系統狀態監察表</h3>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">低區管網壓力</div>
+              <div id="telLowP" class="text-sm font-bold font-mono tabular-nums mt-0.5">6.2 bar</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">高區管網壓力</div>
+              <div id="telHighP" class="text-sm font-bold font-mono tabular-nums mt-0.5">11.8 bar</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">花灑水缸水位</div>
+              <div id="telSprinklerTank" class="text-sm font-bold font-mono tabular-nums mt-0.5 text-[#38bdf8]">100%</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">F.S. 消防水缸水位</div>
+              <div id="telFsTank" class="text-sm font-bold font-mono tabular-nums mt-0.5 text-[#ef4444]">100%</div>
+            </div>
+            <div class="col-span-2 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">運作中水泵</span>
+              <span id="telPumps" class="font-semibold text-right">Jockey 補壓泵（間歇）</span>
+            </div>
+            <div class="col-span-2 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">AFA 總盤狀態</span>
+              <span id="telAfa" class="font-semibold text-right text-[#22c55e]">正常待機</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Card 3: Component Inspector -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold">元件原理百科</h3>
+            <span class="text-xs text-[var(--muted-foreground)]">點選圖中元件或下方按鈕</span>
+          </div>
+          <!-- Quick-select pills for mobile & quick lookup -->
+          <div id="partPills" class="flex flex-wrap gap-1.5"></div>
+          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1.5">
+            <div id="partTitle" class="text-sm font-bold text-[#38bdf8]">Jockey Pump（補壓穩壓泵）</div>
+            <div id="partRole" class="text-xs font-medium text-[var(--muted-foreground)]">作用：維持全棟花灑喉管平時水壓</div>
+            <p id="partDetail" class="text-xs leading-relaxed text-[var(--foreground)]"></p>
+          </div>
+        </section>
+
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const SCENES = [
+        {
+          id: 0,
+          tabTitle: '① 平時待機 & 補壓',
+          title: '① 平時待機：滿水高壓待命 ＋ Jockey Pump 微漏補壓',
+          tag: '正常待機',
+          tagStyle: 'bg-[#22c55e]/15 text-[#22c55e]',
+          desc: '全棟花灑喉管平時長期充滿高壓水，一粒玻璃膽爆開就會即刻噴水。遇到喉牙或閘掣微滲令水壓輕微下跌時，唔會驚動大馬力主泵，而係由細細部 Jockey Pump 自動著機幾秒「補一啖壓」頂住。',
+          steps: [
+            { label: '1. 觸發', text: '大廈無火警，但長距離喉管出現極輕微滲水，系統水壓微跌 0.2 bar。' },
+            { label: '2. 水流', text: 'Jockey 補壓泵抽出少量花灑水缸水，經旁通細喉打入高低區主立管。' },
+            { label: '3. 設備動作', text: '主泵保持靜止；B/F 3 個供水閘掣全開，WSD 街水按波曲自動補滿兩缸。' },
+            { label: '4. 聯動結果', text: 'AFA 總盤無火警警報，Fire Damper 保持開啟維持正常冷氣通風。' }
+          ],
+          tel: {
+            lowP: '6.2 bar',
+            highP: '11.8 bar',
+            sprinklerPct: 100,
+            fsPct: 100,
+            pumps: 'Jockey 補壓泵（間歇補壓）',
+            afa: '正常待機',
+            afaColor: '#22c55e',
+            bfValves: '狀態：全開（正常補水）',
+            bfColor: '#22c55e',
+            damper: '風閘：開啟通風',
+            afaSvg: '待機監察中',
+            beaconColor: '#22c55e',
+            beaconBlink: false
+          },
+          flows: ['flowJockey', 'flowJockeyHigh', 'flowIncomingSprinkler'],
+          signals: [],
+          rotors: { jockey: 'spinning-slow' },
+          fx: {}
+        },
+        {
+          id: 1,
+          tabTitle: '② 低區火警：花灑滅火',
+          title: '② 低區火警：68°C 爆頭 → 流水掣報警 → 低區主泵啟動',
+          tag: '火警警報（低區）',
+          tagStyle: 'bg-[#ef4444]/15 text-[#ef4444]',
+          desc: 'Podium（低區）發生火警，熱力令天花花灑頭嘅玻璃膽爆裂噴水。水流推郁該層「流水掣（Flow Switch）」，同時大流量令報警閥打開並急降管壓，低區花灑主泵隨即啟動經 [3] Ø200 吸水管大量抽水滅火。',
+          steps: [
+            { label: '1. 觸發', text: '火警熱力爆開低區花灑頭噴水，該層水流推動「流水掣」撥片。' },
+            { label: '2. 水流', text: '花灑水缸水經 [3] Ø200 吸水管入低區主泵，加壓經低區立管直撲火場；街水 [1] 同時補缸。' },
+            { label: '3. 設備動作', text: 'Jockey 泵頂唔住急跌水壓，Low-Zone Duty Pump 全速啟動（Ø25 冷卻喉亦帶走泵熱）。' },
+            { label: '4. 聯動結果', text: 'AFA 總盤亮紅燈響警鐘、報知管理處及消防處，並聯動關閉冷氣 Fire Damper 防煙蔓延！' }
+          ],
+          tel: {
+            lowP: '7.5 bar（主泵供水）',
+            highP: '11.8 bar（待機）',
+            sprinklerPct: 86,
+            fsPct: 100,
+            pumps: '低區 Duty 主泵全速運行',
+            afa: '火警警報！低區流水掣觸發',
+            afaColor: '#ef4444',
+            bfValves: '狀態：全開（街水持續補缸）',
+            bfColor: '#38bdf8',
+            damper: '風閘：聯動關閉防煙！',
+            afaSvg: '火警！低區出水',
+            beaconColor: '#ef4444',
+            beaconBlink: true
+          },
+          flows: ['flowLowSuction', 'flowLowRiser', 'flowIncomingSprinkler', 'flowCoolingLow'],
+          signals: ['sigLowFlow', 'sigDamper'],
+          rotors: { low: 'spinning' },
+          fx: { lowFire: true }
+        },
+        {
+          id: 2,
+          tabTitle: '③ 高區火警：高壓泵啟動',
+          title: '③ 高區火警：Tower 高層壓力要求高 → 獨立高區主泵接力',
+          tag: '火警警報（高區）',
+          tagStyle: 'bg-[#ef4444]/15 text-[#ef4444]',
+          desc: '摩天大廈高低層高度差幾十米，低區泵水壓唔足以打上高層，所以工程上必須分開「高區泵組」與獨立 [4] Ø200 吸水管。當 Tower 高層火警爆花灑頭，高區主泵會獨立抽水打上高層。',
+          steps: [
+            { label: '1. 觸發', text: 'Tower 高層火警爆花灑頭，高區流水掣感應出水並令高區管網水壓急跌。' },
+            { label: '2. 水流', text: '花灑水缸水經 [4] Ø200 吸水管入高區泵，高壓泵上 Tower 立管噴水滅火。' },
+            { label: '3. 設備動作', text: 'High-Zone Duty Pump 全速啟動（Ø25 冷卻喉同期散熱），WSD 街水經 [1] 補水入缸。' },
+            { label: '4. 聯動結果', text: 'AFA 準確顯示「高區樓層出水」，並聯動關閉冷氣風閘及觸發消防警報。' }
+          ],
+          tel: {
+            lowP: '6.2 bar（待機）',
+            highP: '13.5 bar（高壓運行）',
+            sprinklerPct: 84,
+            fsPct: 100,
+            pumps: '高區 Duty 主泵全速運行',
+            afa: '火警警報！高區流水掣觸發',
+            afaColor: '#ef4444',
+            bfValves: '狀態：全開（街水持續補缸）',
+            bfColor: '#38bdf8',
+            damper: '風閘：聯動關閉防煙！',
+            afaSvg: '火警！高區出水',
+            beaconColor: '#ef4444',
+            beaconBlink: true
+          },
+          flows: ['flowHighSuction', 'flowHighRiser', 'flowIncomingSprinkler', 'flowCoolingHigh'],
+          signals: ['sigHighFlow', 'sigDamper'],
+          rotors: { high: 'spinning' },
+          fx: { highFire: true }
+        },
+        {
+          id: 3,
+          tabTitle: '④ 試泵回水 & 散熱機制',
+          title: '④ 定期試泵：[5] Ø150 回水測試 ＋ [6] Ø25 泵身冷卻散熱',
+          tag: '定期試泵模式',
+          tagStyle: 'bg-[#14b8a6]/15 text-[#14b8a6]',
+          desc: '消防條例規定定期試泵，但唔可以真係射濕樓層，亦唔可以倒走幾萬公升水！所以泵房有兩條關鍵保護／測試喉：[5] Ø150 回水喉幫大流量試泵水循環返水缸；[6] Ø25 冷卻喉喺「無水流空轉」時持續排走熱水、引入水缸凍水降溫。',
+          steps: [
+            { label: '1. 觸發', text: '技術員進行例行試泵（T&C），開啟花灑泵但樓層所有花灑頭保持關閉。' },
+            { label: '2. 回水循環', text: '打開測試閥，泵出嘅水經 [5] Ø150 花灑回水喉直接打返入花灑水缸，零浪費。' },
+            { label: '3. 連續散熱', text: '當閉閥空轉時，同一嚿水會畀葉輪攪到滾燙；[6] Ø25 冷卻喉不斷放一小股熱水返缸，水缸即時由 Ø200 補入凍水。' },
+            { label: '4. 結果', text: '既可驗證水泵流量壓力達標，又確保機封軸承唔會過熱燒毀。' }
+          ],
+          tel: {
+            lowP: '7.2 bar（試泵測試）',
+            highP: '11.8 bar',
+            sprinklerPct: 100,
+            fsPct: 100,
+            pumps: '低區泵測試中（閉環回水）',
+            afa: '試泵模式（Test Mode）',
+            afaColor: '#14b8a6',
+            bfValves: '狀態：全開（閉環零耗水）',
+            bfColor: '#22c55e',
+            damper: '風閘：開啟通風',
+            afaSvg: '試泵循環測試中',
+            beaconColor: '#14b8a6',
+            beaconBlink: false
+          },
+          flows: ['flowLowSuction', 'flowReturn', 'flowCoolingLow'],
+          signals: [],
+          rotors: { low: 'spinning' },
+          fx: {}
+        },
+        {
+          id: 4,
+          tabTitle: '⑤ 消防員到場：FH/HR + 街井加壓',
+          title: '⑤ 大火支援：獨立 F.S. 消防栓喉轆 ＋ 消防車經 [2] 入水口猛推',
+          tag: '消防員手動作戰',
+          tagStyle: 'bg-[#ef4444]/15 text-[#ef4444]',
+          desc: '全棟商廈有第二套完全獨立嘅水系統：F.S. 消防水缸 → F.S. 泵 → 樓梯消防栓（FH）及走廊喉轆（HR）。同時如果花灑水缸就嚟乾塘，消防員會用街井駁消防車，靠車載大泵經外牆 [2] Ø150 消防入水口強行加壓灌水入大廈！',
+          steps: [
+            { label: '1. 獨立系統', text: '樓梯拖喉開 FH 消防栓時，由獨立滿水嘅 F.S. 水缸及 F.S. 泵供水，同花灑缸互不干擾。' },
+            { label: '2. 街井動力', text: '街井靠水務署配水庫水壓供水入消防車，再由「消防車自帶大泵」超高壓加壓。' },
+            { label: '3. 外部灌水', text: '高壓水經大廈外牆紅色 [2] Ø150 消防入水口直接灌入花灑立管，唔怕水缸乾塘。' },
+            { label: '4. 結果', text: '雙系統（自動花灑＋消防員手動 FH/HR）配合外援街井，提供無限續航滅火能力。' }
+          ],
+          tel: {
+            lowP: '8.5 bar（消防車加壓）',
+            highP: '14.0 bar（消防車加壓）',
+            sprinklerPct: 45,
+            fsPct: 78,
+            pumps: 'F.S. 泵 ＋ 街外消防車大泵',
+            afa: '火警警報！消防處接管',
+            afaColor: '#ef4444',
+            bfValves: '狀態：全開',
+            bfColor: '#38bdf8',
+            damper: '風閘：聯動關閉防煙！',
+            afaSvg: '消防外援加壓中',
+            beaconColor: '#ef4444',
+            beaconBlink: true
+          },
+          flows: ['flowFsPump', 'flowFsPodium', 'flowFireEngine', 'flowFireEngineHigh'],
+          signals: ['sigDamper'],
+          rotors: { fs: 'spinning' },
+          fx: { fsActive: true, lowFire: true }
+        },
+        {
+          id: 5,
+          tabTitle: '⑥ 水缸更換 & 應急轉運',
+          title: '⑥ 今次工程：關掣排空花灑缸換喉 ＋ 應急借水 Plan B（F.S. → 花灑缸）',
+          tag: '消防維修停用',
+          tagStyle: 'bg-[#f59e0b]/15 text-[#f59e0b]',
+          desc: '做今次花灑水缸 Changeover 時，必須先關 B/F 3 個供水閘掣再排空舊花灑缸，否則一拆 200mm 喉會水浸泵房。期間隔離嘅 F.S. 水缸依然滿水運作！若中途突發急需恢復花灑，只有喺工程師／BMO 批准下，先可以開臨時應急轉運泵由 F.S. 缸過水救場。',
+          steps: [
+            { label: '1. 隔離停水', text: '懸掛消防維修標誌，關閉 B/F 3 個花灑供水閘掣（截斷街水入缸）。' },
+            { label: '2. 排空換喉', text: '潛水泵排空舊花灑水缸，三隊同步改駁 [1]–[7] 喉管去新花灑水缸。' },
+            { label: '3. 雙缸保護', text: 'F.S. 消防水缸不受影響、繼續保持 100% 滿水，大廈消防栓／喉轆照常有水。' },
+            { label: '4. Plan B 應急', text: '如遇突發事故並獲 Engineer/BMO 批准，可按上方黃色按鈕模擬「應急轉運泵」極速借水返舊缸！' }
+          ],
+          tel: {
+            lowP: '0.0 bar（排空維修）',
+            highP: '0.0 bar（排空維修）',
+            sprinklerPct: 0,
+            fsPct: 100,
+            pumps: '全部花灑泵鎖停掛牌（LOTO）',
+            afa: '消防維修狀態（向 BMO 報備）',
+            afaColor: '#f59e0b',
+            bfValves: '狀態：已關閉 3 個花灑閘掣！',
+            bfColor: '#f59e0b',
+            damper: '風閘：開啟通風',
+            afaSvg: '維修隔離中（無水）',
+            beaconColor: '#f59e0b',
+            beaconBlink: true
+          },
+          flows: [],
+          signals: [],
+          rotors: {},
+          fx: { maintenance: true }
+        }
+      ];
+
+      const PARTS = {
+        'jockey-pump': {
+          title: 'Jockey Pump（補壓／穩壓泵）',
+          role: '作用：維持全棟花灑喉管平時水壓',
+          detail: '平時花灑喉裝滿高壓水但會有微滲。Jockey 泵細力又慳電，水壓微跌就自動補幾秒水，避免動不動就著大馬力主泵引起水錘震爆喉或誤鳴。'
+        },
+        'wsd-main': {
+          title: 'WSD 街水總管 & [1] Ø100 供水喉',
+          role: '作用：水務署日常供水／自動補缸源頭',
+          detail: '由水務署配水庫經地下總喉入大廈地庫。平時經波曲掣（浮球閥）自動將花灑水缸同 F.S. 消防水缸注滿至 100%。'
+        },
+        'bf-valves': {
+          title: 'B/F 3 個花灑供水閘掣 ＋ 水錶',
+          role: '作用：維修截水總掣 & 監察供水狀態',
+          detail: '今次水缸切換工程開波前（星期五 20:00），必須去地庫食水閥房關閉呢 3 個閘掣，並喺清潔房水錶位排走喉內殘水，先至可以切喉接駁。'
+        },
+        'sprinkler-tank': {
+          title: 'M/F 花灑水缸（Sprinkler Tank）',
+          role: '作用：自動花灑系統專用儲水庫（今次更換目標）',
+          detail: '連接 [1]–[7] 七條喉管，專責供應高區（Tower）及低區（Podium）自動花灑系統，與隔離嘅 F.S. 水缸完全分開儲存。'
+        },
+        'fs-tank': {
+          title: 'M/F 消防水缸（F.S. Tank）',
+          role: '作用：消防栓（FH）及喉轆（HR）專用獨立水缸',
+          detail: '今次花灑工程期間唔受影響、全程保持 100% 滿水。同時亦係 Plan B「應急轉運」嘅唯一臨時借水源頭（須 Engineer/BMO 批准）。'
+        },
+        'low-pump': {
+          title: '低區花灑泵組（Podium Duty / Standby）',
+          role: '作用：經 [3] Ø200 吸水管抽取缸水打去低層',
+          detail: '一主一後備（Duty + Standby），確保其中一部故障時另一部即刻頂上，專責供應 Podium 低層平台及商場嘅花灑水壓。'
+        },
+        'high-pump': {
+          title: '高區花灑泵組（Tower Duty / Standby）',
+          role: '作用：經 [4] Ø200 吸水管抽取缸水打上高層',
+          detail: '因為商廈主樓高度極高，需要更高揚程（bar 數）先推到上頂層，所以獨立設一組高壓泵同獨立 200mm 吸水管。'
+        },
+        'cooling-return': {
+          title: '[5] Ø150 回水喉 & [6] Ø25 冷卻喉',
+          role: '作用：試泵閉環循環 ＋ 防止泵身空轉過熱',
+          detail: '[5] 用於定期大流量試泵時將水打返入缸免浪費；[6] 喺泵啟動但無水流時持續放一小股熱水返缸，同時靠 Ø200 補入新凍水降溫保護機封。'
+        },
+        'alarm-valve': {
+          title: '報警閥（Alarm Valve）',
+          role: '作用：大流量出水時觸發機械水力警鈴及訊號',
+          detail: '平時單向閥片壓住平衡水壓；一旦花灑頭爆開大量水流經過，閥片頂起就會分流少少水去敲響外牆水力警鈴，並通知 AFA。'
+        },
+        'flow-switch': {
+          title: '流水掣（Flow Switch）',
+          role: '作用：感應邊一層花灑真正出緊水',
+          detail: '裝喺每一層分支喉入面，有塊細撥片。水流推郁撥片就會即時報上 AFA 總盤顯示「第 X 樓出水」，等消防員直撲起火樓層。'
+        },
+        'afa-panel': {
+          title: 'AFA 消防總控制盤 & Fire Damper 聯動',
+          role: '作用：全棟消防神經中樞（警報＋風閘聯動）',
+          detail: '收到流水掣／報警閥訊號後，除咗響警鐘通知消防處同停𨋢歸位，仲會自動發訊號閂埋冷氣風槽入面嘅 Fire Damper（防火閘），阻止濃煙經風喉蔓延去其他樓層！'
+        },
+        'fh-hr': {
+          title: 'F.S. 泵 & 消防栓（FH）／喉轆（HR）',
+          role: '作用：第二套獨立人工滅火水源',
+          detail: '走廊紅色捲軸係喉轆（HR，一般人初期救火用）；樓梯大口徑銅閥係消防栓（FH，消防員駁大喉用），由獨立 F.S. 水缸及 F.S. 泵供水。'
+        },
+        'fire-engine': {
+          title: '[2] Ø150 消防入水口 ＋ 街井 ＋ 消防車大泵',
+          role: '作用：外援無限續航高壓灌水通道',
+          detail: '街井水壓有限，消防員會將街井駁入消防車，靠車載大馬力水泵強力加壓，再駁入大廈外牆紅色 [2] Ø150 入水口直灌大廈系統！'
+        }
+      };
+
+      // State
+      let currentScene = 0;
+      let isPlaying = false;
+      let playInterval = null;
+      let progressTimer = null;
+      let elapsedMs = 0;
+      const SCENE_DURATION_MS = 7500;
+      let contingencyActive = false;
+
+      // DOM refs
+      const tabBtns = Array.from(document.querySelectorAll('.scene-tab'));
+      const btnPrev = document.getElementById('btnPrev');
+      const btnNext = document.getElementById('btnNext');
+      const btnPlayToggle = document.getElementById('btnPlayToggle');
+      const playIcon = document.getElementById('playIcon');
+      const playText = document.getElementById('playText');
+      const progressLabel = document.getElementById('progressLabel');
+      const timerLabel = document.getElementById('timerLabel');
+      const progressBar = document.getElementById('progressBar');
+      const headerBadge = document.getElementById('headerBadge');
+      const contingencyBanner = document.getElementById('contingencyBanner');
+      const btnContingency = document.getElementById('btnContingency');
+
+      const sceneTitle = document.getElementById('sceneTitle');
+      const sceneTag = document.getElementById('sceneTag');
+      const sceneDesc = document.getElementById('sceneDesc');
+      const logicSteps = document.getElementById('logicSteps');
+
+      const telLowP = document.getElementById('telLowP');
+      const telHighP = document.getElementById('telHighP');
+      const telSprinklerTank = document.getElementById('telSprinklerTank');
+      const telFsTank = document.getElementById('telFsTank');
+      const telPumps = document.getElementById('telPumps');
+      const telAfa = document.getElementById('telAfa');
+
+      // SVG dynamic elements
+      const allFlowIds = [
+        'flowIncomingSprinkler', 'flowIncomingFS', 'flowLowSuction', 'flowLowRiser',
+        'flowHighSuction', 'flowHighRiser', 'flowJockey', 'flowJockeyHigh',
+        'flowReturn', 'flowCoolingLow', 'flowCoolingHigh', 'flowFsPump',
+        'flowFsPodium', 'flowFireEngine', 'flowFireEngineHigh', 'flowContingency'
+      ];
+      const allSignalIds = ['sigLowFlow', 'sigHighFlow', 'sigDamper'];
+      const rotorMap = {
+        jockey: document.getElementById('rotorJockey'),
+        low: document.getElementById('rotorLow'),
+        high: document.getElementById('rotorHigh'),
+        fs: document.getElementById('rotorFs')
+      };
+
+      const sprinklerWaterRect = document.getElementById('sprinklerWaterRect');
+      const fsWaterRect = document.getElementById('fsWaterRect');
+      const sprinklerTankPctSvg = document.getElementById('sprinklerTankPctSvg');
+      const fsTankPctSvg = document.getElementById('fsTankPctSvg');
+      const bfValveStateText = document.getElementById('bfValveStateText');
+      const damperStateSvg = document.getElementById('damperStateSvg');
+      const afaStatusSvg = document.getElementById('afaStatusSvg');
+      const afaBeacon = document.getElementById('afaBeacon');
+      const contingencyPumpNode = document.getElementById('contingencyPumpNode');
+      const fxLowFire = document.getElementById('fxLowFire');
+      const fxHighFire = document.getElementById('fxHighFire');
+      const fxFsActive = document.getElementById('fxFsActive');
+
+      // Part inspector DOM
+      const partPills = document.getElementById('partPills');
+      const partTitle = document.getElementById('partTitle');
+      const partRole = document.getElementById('partRole');
+      const partDetail = document.getElementById('partDetail');
+
+      function setTankVisual(rectEl, pctEl, pct, emptyLabel, fullLabel) {
+        const clamped = Math.max(0, Math.min(100, pct));
+        const maxH = 54;
+        const h = Math.round((clamped / 100) * maxH);
+        const y = 392 - h;
+        rectEl.setAttribute('y', y);
+        rectEl.setAttribute('height', h);
+        pctEl.textContent = clamped === 0 ? emptyLabel : `${clamped}% ${fullLabel}`;
+      }
+
+      function renderScene(index) {
+        currentScene = (index + SCENES.length) % SCENES.length;
+        const s = SCENES[currentScene];
+
+        // Tabs highlight
+        tabBtns.forEach((btn, idx) => {
+          if (idx === currentScene) {
+            btn.className = 'scene-tab px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer shrink-0';
+          } else {
+            btn.className = 'scene-tab px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition cursor-pointer shrink-0';
+          }
+        });
+
+        // Header progress
+        progressLabel.textContent = `第 ${currentScene + 1} / ${SCENES.length} 幕：${s.tabTitle.replace(/^[^\s]+\s/, '')}`;
+        if (!isPlaying) {
+          progressBar.style.width = `${((currentScene + 1) / SCENES.length) * 100}%`;
+        }
+
+        // Contingency banner only in Scene 5 (index 5)
+        if (currentScene === 5) {
+          contingencyBanner.classList.remove('hidden');
+        } else {
+          contingencyBanner.classList.add('hidden');
+          contingencyActive = false;
+          updateContingencyButtonUI();
+        }
+
+        // Text narration
+        sceneTitle.textContent = s.title;
+        sceneTag.textContent = s.tag;
+        sceneTag.className = `px-2 py-0.5 rounded-md text-xs font-semibold ${s.tagStyle}`;
+        sceneDesc.textContent = s.desc;
+
+        logicSteps.innerHTML = s.steps.map(st => `
+          <li class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-start gap-2">
+            <span class="font-bold text-[var(--primary)] shrink-0">${st.label}</span>
+            <span class="text-[var(--foreground)] leading-snug">${st.text}</span>
+          </li>
+        `).join('');
+
+        // Telemetry
+        let sprinklerPct = s.tel.sprinklerPct;
+        let fsPct = s.tel.fsPct;
+        let pumpsText = s.tel.pumps;
+        if (currentScene === 5 && contingencyActive) {
+          sprinklerPct = 42;
+          fsPct = 58;
+          pumpsText = '應急轉運泵運行中（F.S. → 舊花灑缸）';
+        }
+
+        telLowP.textContent = s.tel.lowP;
+        telHighP.textContent = s.tel.highP;
+        telSprinklerTank.textContent = sprinklerPct === 0 ? '0%（已排空）' : `${sprinklerPct}%`;
+        telFsTank.textContent = `${fsPct}%`;
+        telPumps.textContent = pumpsText;
+        telAfa.textContent = s.tel.afa;
+        telAfa.style.color = s.tel.afaColor;
+
+        // SVG tanks & labels
+        setTankVisual(sprinklerWaterRect, sprinklerTankPctSvg, sprinklerPct, '0% 已排空', '滿水');
+        setTankVisual(fsWaterRect, fsTankPctSvg, fsPct, '0%', '獨立滿水');
+
+        bfValveStateText.textContent = s.tel.bfValves;
+        bfValveStateText.setAttribute('fill', s.tel.bfColor);
+        damperStateSvg.textContent = s.tel.damper;
+        afaStatusSvg.textContent = s.tel.afaSvg;
+        afaBeacon.setAttribute('fill', s.tel.beaconColor);
+        afaBeacon.classList.toggle('blinking', Boolean(s.tel.beaconBlink));
+
+        // Flows
+        allFlowIds.forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const active = s.flows.includes(id) || (currentScene === 5 && contingencyActive && id === 'flowContingency');
+          el.classList.toggle('active', active);
+        });
+
+        // Signals
+        allSignalIds.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.classList.toggle('active', s.signals.includes(id));
+        });
+
+        // Rotors
+        Object.keys(rotorMap).forEach(k => {
+          const r = rotorMap[k];
+          r.classList.remove('spinning', 'spinning-slow');
+          if (s.rotors[k]) r.classList.add(s.rotors[k]);
+        });
+
+        // Contingency pump node visibility
+        contingencyPumpNode.setAttribute('opacity', currentScene === 5 ? (contingencyActive ? '1' : '0.85') : '0.35');
+
+        // Fire & spray fx
+        fxLowFire.setAttribute('opacity', s.fx.lowFire ? '1' : '0');
+        fxHighFire.setAttribute('opacity', s.fx.highFire ? '1' : '0');
+        fxFsActive.setAttribute('opacity', s.fx.fsActive ? '1' : '0');
+      }
+
+      function updateContingencyButtonUI() {
+        if (contingencyActive) {
+          btnContingency.textContent = '⏹ 停止應急轉運模擬';
+          btnContingency.className = 'px-3 py-2 rounded-lg text-xs font-semibold border border-[#ef4444] bg-[#ef4444]/20 text-[#ef4444] hover:bg-[#ef4444]/30 transition cursor-pointer shrink-0';
+        } else {
+          btnContingency.textContent = '啟動應急轉運（須 Engineer/BMO 批准）';
+          btnContingency.className = 'px-3 py-2 rounded-lg text-xs font-semibold border border-[#f59e0b] bg-[#f59e0b]/20 hover:bg-[#f59e0b]/30 transition cursor-pointer shrink-0';
+        }
+      }
+
+      function stopPlayback() {
+        isPlaying = false;
+        if (playInterval) clearInterval(playInterval);
+        if (progressTimer) clearInterval(progressTimer);
+        playInterval = null;
+        progressTimer = null;
+        playIcon.textContent = '▶';
+        playText.textContent = '自動播放教學（影片模式）';
+        headerBadge.textContent = '教學互動動畫';
+        timerLabel.textContent = '手動模式（點擊「自動播放」即連續放映）';
+        progressBar.style.width = `${((currentScene + 1) / SCENES.length) * 100}%`;
+      }
+
+      function startPlayback() {
+        isPlaying = true;
+        elapsedMs = 0;
+        playIcon.textContent = '⏸';
+        playText.textContent = '暫停自動播放';
+        headerBadge.textContent = '影片播放中';
+
+        if (playInterval) clearInterval(playInterval);
+        if (progressTimer) clearInterval(progressTimer);
+
+        progressTimer = setInterval(() => {
+          elapsedMs += 150;
+          if (elapsedMs >= SCENE_DURATION_MS) {
+            elapsedMs = 0;
+            const nextIdx = (currentScene + 1) % SCENES.length;
+            renderScene(nextIdx);
+          }
+          const secLeft = Math.ceil((SCENE_DURATION_MS - elapsedMs) / 1000);
+          timerLabel.textContent = `自動放映中：${secLeft} 秒後切換下一幕`;
+          const sceneFrac = (currentScene + elapsedMs / SCENE_DURATION_MS) / SCENES.length;
+          progressBar.style.width = `${Math.min(100, sceneFrac * 100)}%`;
+        }, 150);
+      }
+
+      // Inspector
+      function selectPart(partKey) {
+        const info = PARTS[partKey];
+        if (!info) return;
+        partTitle.textContent = info.title;
+        partRole.textContent = info.role;
+        partDetail.textContent = info.detail;
+
+        document.querySelectorAll('.clickable').forEach(el => {
+          el.classList.toggle('selected-part', el.dataset.part === partKey);
+        });
+        document.querySelectorAll('.part-pill').forEach(btn => {
+          if (btn.dataset.part === partKey) {
+            btn.className = 'part-pill px-2 py-1 rounded-md text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+          } else {
+            btn.className = 'part-pill px-2 py-1 rounded-md text-xs font-medium bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
+          }
+        });
+      }
+
+      // Build quick-select pills
+      const pillLabels = {
+        'jockey-pump': 'Jockey 泵',
+        'wsd-main': '街水 [1]',
+        'bf-valves': '3 閘掣',
+        'sprinkler-tank': '花灑水缸',
+        'fs-tank': 'F.S. 水缸',
+        'low-pump': '低區泵 [3]',
+        'high-pump': '高區泵 [4]',
+        'cooling-return': '回水/冷卻 [5][6]',
+        'alarm-valve': '報警閥',
+        'flow-switch': '流水掣',
+        'afa-panel': 'AFA/風閘',
+        'fh-hr': 'FH/HR',
+        'fire-engine': '消防車 [2]'
+      };
+      partPills.innerHTML = Object.keys(pillLabels).map(key => `
+        <button type="button" data-part="${key}" class="part-pill px-2 py-1 rounded-md text-xs font-medium border border-[var(--border)] cursor-pointer">
+          ${pillLabels[key]}
+        </button>
+      `).join('');
+
+      partPills.addEventListener('click', (e) => {
+        const btn = e.target.closest('.part-pill');
+        if (btn) selectPart(btn.dataset.part);
+      });
+
+      document.querySelectorAll('.clickable').forEach(el => {
+        el.addEventListener('click', () => {
+          selectPart(el.dataset.part);
+        });
+      });
+
+      // Controls events
+      tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          stopPlayback();
+          renderScene(Number(btn.dataset.scene));
+        });
+      });
+
+      btnPrev.addEventListener('click', () => {
+        stopPlayback();
+        renderScene(currentScene - 1);
+      });
+
+      btnNext.addEventListener('click', () => {
+        stopPlayback();
+        renderScene(currentScene + 1);
+      });
+
+      btnPlayToggle.addEventListener('click', () => {
+        if (isPlaying) {
+          stopPlayback();
+        } else {
+          startPlayback();
+        }
+      });
+
+      btnContingency.addEventListener('click', () => {
+        contingencyActive = !contingencyActive;
+        updateContingencyButtonUI();
+        renderScene(5);
+      });
+
+      // Theme toggle (dark / light) with system preference fallback
+      const btnThemeToggle = document.getElementById('btnThemeToggle');
+      function updateThemeButton() {
+        const isLight = document.documentElement.classList.contains('light');
+        btnThemeToggle.textContent = isLight ? '🌙 深色' : '☀️ 淺色';
+      }
+      (function initTheme() {
+        let savedTheme = null;
+        try {
+          savedTheme = localStorage.getItem('fs-system-theme');
+        } catch (err) {}
+        const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+        if (savedTheme === 'light' || (!savedTheme && prefersLight)) {
+          document.documentElement.classList.add('light');
+        }
+        updateThemeButton();
+      })();
+      btnThemeToggle.addEventListener('click', () => {
+        document.documentElement.classList.toggle('light');
+        const isLight = document.documentElement.classList.contains('light');
+        try {
+          localStorage.setItem('fs-system-theme', isLight ? 'light' : 'dark');
+        } catch (err) {}
+        updateThemeButton();
+      });
+
+      // Init
+      renderScene(0);
+      selectPart('jockey-pump');
+    })();
+  </script>
+</body>
+</html>
